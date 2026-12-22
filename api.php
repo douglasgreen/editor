@@ -35,7 +35,37 @@ date_default_timezone_set('UTC');
 // --- HANDLE REQUESTS ---
 $method = $_SERVER['REQUEST_METHOD'];
 
-if ($method === 'GET') {
+if ($method === 'GET' && isset($_GET['index'])) {
+    // --- LOAD ALL VERSIONS FOR ONE PAGE AS JSON (newest first) ---
+    $index = intval($_GET['index']);
+    if ($index < 1 || $index > 10) {
+        http_response_code(400);
+        header('Content-Type: application/json');
+        echo json_encode(['error' => 'index must be 1-10']);
+        exit;
+    }
+
+    $stmt = $pdo->prepare("
+        SELECT page_index, content, created_at
+        FROM document_version
+        WHERE page_index = :index
+        ORDER BY created_at DESC, document_version_id DESC
+    ");
+    $stmt->execute([':index' => $index]);
+
+    $output = [];
+    while ($row = $stmt->fetch(PDO::FETCH_ASSOC)) {
+        $output[] = [
+            'index' => (int)$row['page_index'],
+            'timestamp' => $row['created_at'],
+            'content' => $row['content']
+        ];
+    }
+
+    header('Content-Type: application/json');
+    echo json_encode($output);
+
+} elseif ($method === 'GET') {
     // --- LOAD ALL CURRENT CONTENT AS JSON ---
     // Rewritten for MySQL 5.7 to avoid CTEs and Window Functions
     $stmt = $pdo->query("

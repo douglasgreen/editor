@@ -39,6 +39,12 @@ header('Expires: 0');
             <span id="status" class="fw-bold"></span>
         </div>
 
+        <!-- Old versions of the current page -->
+        <div id="versionHistory" class="mb-4 d-none">
+            <div class="form-text mb-1">Restore an old version:</div>
+            <ul id="versionList" class="list-inline mb-0"></ul>
+        </div>
+
         <!-- Preview -->
         <h2>Preview</h2>
         <div id="preview" class="markdown"></div>
@@ -51,9 +57,13 @@ header('Expires: 0');
         const previewArea = document.getElementById('preview');
         const statusArea = document.getElementById('status');
         const saveBtn = document.getElementById('saveBtn');
+        const versionHistoryArea = document.getElementById('versionHistory');
+        const versionList = document.getElementById('versionList');
 
         let currentIndex = 1;
         let contentByIndex = {};
+        let versionHistory = [];
+        let versionHistoryRequest = 0;
 
         // Initialize on load
         window.addEventListener('load', async () => {
@@ -78,6 +88,7 @@ header('Expires: 0');
 
             renderPagination();
             loadPage(currentIndex);
+            loadVersionHistory(currentIndex);
         });
 
         // Render pagination items
@@ -107,6 +118,9 @@ header('Expires: 0');
             currentIndex = index;
             loadPage(index);
             renderPagination();
+            versionHistory = [];
+            renderVersionHistory();
+            loadVersionHistory(index);
         }
 
         // Load content for the given page
@@ -114,6 +128,54 @@ header('Expires: 0');
             const content = contentByIndex[index] || '';
             contentArea.value = content;
             updatePreview(content);
+        }
+
+        // Load all versions of the given page (newest first)
+        async function loadVersionHistory(index) {
+            const requestId = ++versionHistoryRequest;
+            try {
+                const response = await fetch(`${API_URL}?index=${index}`, { cache: 'no-store' });
+                if (!response.ok) throw new Error('Network response was not ok');
+                const versions = await response.json();
+                // Ignore stale responses if the page changed meanwhile
+                if (requestId !== versionHistoryRequest || index !== currentIndex) return;
+                versionHistory = versions;
+            } catch (error) {
+                console.error('Could not load version history:', error);
+                if (requestId !== versionHistoryRequest || index !== currentIndex) return;
+                versionHistory = [];
+            }
+            renderVersionHistory();
+        }
+
+        // Render links to old versions (newest entry is the current version, already shown)
+        function renderVersionHistory() {
+            const index = currentIndex;
+            const oldVersions = versionHistory.slice(1);
+            versionList.innerHTML = '';
+            versionHistoryArea.classList.toggle('d-none', oldVersions.length === 0);
+            for (const version of oldVersions) {
+                const li = document.createElement('li');
+                li.className = 'list-inline-item';
+                const a = document.createElement('a');
+                a.href = '#';
+                a.textContent = version.timestamp;
+                a.addEventListener('click', (e) => {
+                    e.preventDefault();
+                    if (index === currentIndex) {
+                        restoreVersion(version);
+                    }
+                });
+                li.appendChild(a);
+                versionList.appendChild(li);
+            }
+        }
+
+        // Load an old version into the editor without saving it to the database
+        function restoreVersion(version) {
+            contentByIndex[currentIndex] = version.content;
+            contentArea.value = version.content;
+            updatePreview(version.content);
         }
 
         // Update the Markdown preview
@@ -143,6 +205,7 @@ header('Expires: 0');
                     statusArea.textContent = 'Saved successfully!';
                     statusArea.style.color = 'green';
                     setTimeout(() => { statusArea.textContent = ''; }, 3000);
+                    loadVersionHistory(currentIndex);
                 }
             } catch (error) {
                 console.error('Save error:', error);
